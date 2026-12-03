@@ -30,6 +30,9 @@
     "build": "unbuild",
     "test": "vitest"
   },
+  "dependencies": {
+    "magic-string": "^0.30.21"
+  },
   "devDependencies": {
     "@nuxt/schema": "^4.0.0",
     "vitest": "^4.0.6"

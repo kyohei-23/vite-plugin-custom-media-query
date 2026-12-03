@@ -1,3 +1,4 @@
+import MagicString from "magic-string";
 import type { Plugin } from "vite";
 import { PluginOption } from "./options";
 
@@ -18,17 +19,21 @@ import { PluginOption } from "./options";
  * en: Conversely, if it does not start with `@import`, insert it after the semicolon before the line, considering the possibility of newlines and spaces after the semicolon, so match it with a regular expression.
  **/ 
 
-function injectCssLine(code: string, additionalLine: string): string {
-  if ( code.includes("@import") ){
+function injectCssLine(code: string, additionalLine: string): MagicString {
+  const css = new MagicString(code);
+  if (!additionalLine) return css;
+
+  if (code.includes("@import")) {
     const importRegex = /@import.+[^\d]+;/gm;
-    const match = [...code.matchAll(importRegex)];
-    if (!match.length) {
-      return [additionalLine, code].join("\n");
+    const matches = [...code.matchAll(importRegex)];
+    const lastImport = matches.at(-1)?.[0];
+    if (!lastImport) {
+      return css.prepend(additionalLine + "\n");
     }
-    const _code = code.replace(match.at(-1).at(-1), (matched) => matched + "\n" + additionalLine);
-    return _code;
+    const offset = code.indexOf(lastImport) + lastImport.length;
+    return css.appendLeft(offset, "\n" + additionalLine);
   }
-  return  [additionalLine, code].join("");
+  return css.prepend(additionalLine);
 }
 
 if ( import.meta.vitest ){
@@ -39,7 +44,7 @@ body {
   margin: 0;
 }`;
     const additionalLine = `@custom-media --pc (width > 1200px);`;
-    const result = injectCssLine(code, additionalLine);
+    const result = injectCssLine(code, additionalLine).toString();
     expect(result.startsWith(additionalLine)).toBe(true);
   })
 
@@ -52,7 +57,7 @@ body {
   margin: 0;
 }`;
   const additionalLine = `@custom-media --pc (width > 1200px);`;
-  const result = injectCssLine(code, additionalLine);
+  const result = injectCssLine(code, additionalLine).toString();
   const expected = `
 @import "modern-normalize";
 @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap');
@@ -74,7 +79,7 @@ body {
   margin: 0;
 }`;
     const additionalLine = `@custom-media --pc (width > 1200px);`;
-    const result = injectCssLine(code, additionalLine);
+    const result = injectCssLine(code, additionalLine).toString();
     const expected = `
 @import url('fineprint.css') print;
 @import url('bluish.css') projection, tv;
@@ -91,11 +96,21 @@ body {
     const code = `
 @import url('no-semicolon.css');@import url('another.css');body {margin: 0;}`;
     const additionalLine = `@custom-media --pc (width > 1200px);`;
-    const result = injectCssLine(code, additionalLine);
+    const result = injectCssLine(code, additionalLine).toString();
     const expected = `
 @import url('no-semicolon.css');@import url('another.css');
 @custom-media --pc (width > 1200px);body {margin: 0;}`; //\n inserted line break after last @import statement.
     expect(result).toBe(expected);
+  })
+
+  it("maps CSS after an injected definition back to its original line", () => {
+    const code = '@import "./base.css";\nbody { margin: 0; }';
+    const css = injectCssLine(code, "@custom-media --pc (width > 1200px);");
+    const map = css.generateDecodedMap({ source: "style.css", includeContent: true, hires: "boundary" });
+
+    expect(css.toString()).toBe('@import "./base.css";\n@custom-media --pc (width > 1200px);\nbody { margin: 0; }');
+    expect(map.sourcesContent).toEqual([code]);
+    expect(map.mappings[2]).toContainEqual([0, 0, 1, 0]);
   })
 }
 
@@ -113,9 +128,12 @@ const customMediaPlugin = (options: PluginOption): Plugin => {
       },
       handler(code, id){
         if (id.includes(".css")) {
+          const css = injectCssLine(code, additionalLine);
+          if (!css.hasChanged()) return;
           return {
-            code: injectCssLine(code, additionalLine),
-          }
+            code: css.toString(),
+            map: css.generateMap({ source: id, includeContent: true, hires: "boundary" }),
+          };
         }
       },
     },
