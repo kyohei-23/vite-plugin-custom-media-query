@@ -2,16 +2,44 @@ name: Stage npm release
 
 on:
   push:
-    tags:
-      - 'v*'
+    branches: [main]
+
+concurrency:
+  group: npm-release-main
+  cancel-in-progress: false
 
 permissions:
   contents: read
-  id-token: write
 
 jobs:
-  stage:
+  check:
     runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.version.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Check for an untagged version
+        id: version
+        working-directory: packages/vite-plugin-custom-media-query
+        run: |
+          tag="v$(node -p "require('./package.json').version")"
+          git check-ref-format "refs/tags/$tag"
+          if git show-ref --verify --quiet "refs/tags/$tag"; then
+            echo "$tag already exists, skipping release"
+          else
+            echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          fi
+
+  stage:
+    needs: check
+    if: needs.check.outputs.tag != ''
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      id-token: write
     steps:
       - uses: actions/checkout@v6
         with:
@@ -21,17 +49,14 @@ jobs:
         with:
           node-version: 24
           registry-url: https://registry.npmjs.org
-      - name: Check release tag
-        working-directory: packages/vite-plugin-custom-media-query
-        run: |
-          expected="v$(node -p "require('./package.json').version")"
-          if [[ "$GITHUB_REF_NAME" != "$expected" ]]; then
-            echo "::error::Expected tag $expected, got $GITHUB_REF_NAME"
-            exit 1
-          fi
       - run: npm install --global npm@11.21.3
       - run: pnpm install --frozen-lockfile
       - run: pnpm --filter vite-plugin-custom-media test run
       - run: pnpm --filter vite-plugin-custom-media build
       - run: npm stage publish
         working-directory: packages/vite-plugin-custom-media-query
+      - name: Tag the staged commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.check.outputs.tag }}
+        run: gh api "repos/$GITHUB_REPOSITORY/git/refs" -f ref="refs/tags/$TAG" -f sha="$GITHUB_SHA"
