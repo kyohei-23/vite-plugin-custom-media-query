@@ -1,0 +1,69 @@
+name: PR checks
+
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened, ready_for_review]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pr-checks-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter vite-plugin-custom-media test run
+      - run: pnpm --filter vite-plugin-custom-media build
+
+  approve:
+    needs: verify
+    if: >-
+      !github.event.pull_request.draft &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.event.pull_request.user.login == github.repository_owner
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      pull-requests: write
+    steps:
+      - name: Wait for other PR workflows
+        timeout-minutes: 15
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          while true; do
+            states=$(gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs?event=pull_request&head_sha=$HEAD_SHA&per_page=100" \
+              --jq '.workflow_runs[] | select(.id != (env.GITHUB_RUN_ID | tonumber)) | (.conclusion // "pending")')
+            if grep -qvxE 'success|pending|^$' <<< "$states"; then
+              echo "Another PR workflow did not succeed"
+              exit 1
+            fi
+            if ! grep -qx pending <<< "$states"; then
+              break
+            fi
+            sleep 15
+          done
+      - name: Approve the tested revision
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          pr="repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER"
+          current=$(gh api "$pr" --jq 'select(.state == "open" and .draft == false) | .head.sha')
+          if [[ "$current" == "$HEAD_SHA" ]]; then
+            gh api "$pr/reviews" -f event=APPROVE -f commit_id="$HEAD_SHA" --silent
+          fi
