@@ -31,7 +31,7 @@
     "test": "vitest"
   },
   "devDependencies": {
-    "@nuxt/schema": "^4.0.0",
+    "@nuxt/schema": "^4.6.4",
     "vitest": "^4.0.6"
   },
   "peerDependencies": {
