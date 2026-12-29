@@ -53,6 +53,7 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm --filter vite-plugin-custom-media test run
       - run: pnpm --filter vite-plugin-custom-media build
+      - run: cp README.md packages/vite-plugin-custom-media-query/
       - run: npm stage publish
         working-directory: packages/vite-plugin-custom-media-query
       - name: Tag the staged commit

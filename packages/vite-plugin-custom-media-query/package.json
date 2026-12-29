@@ -1,7 +1,7 @@
 {
   "name": "vite-plugin-custom-media",
   "type": "module",
-  "version": "1.0.1",
+  "version": "1.1.0",
   "license": "MIT",
   "keywords": [
     "vite-plugin",
@@ -30,8 +30,13 @@
     "build": "unbuild",
     "test": "vitest"
   },
+  "dependencies": {
+    "magic-string": "^0.30.21",
+    "postcss": "^8.5.6"
+  },
   "devDependencies": {
-    "@nuxt/schema": "^4.0.0",
+    "@nuxt/schema": "^4.6.4",
+    "vite": "^8.0.0",
     "vitest": "^4.0.6"
   },
   "peerDependencies": {
@@ -39,7 +44,7 @@
     "lightningcss": "^1.0.0",
     "postcss-custom-media": ">9.0.0",
     "postcss-preset-env": "^10.0.0",
-    "vite": "^5.4.20 || ^6.0.0 || ^7.0.0"
+    "vite": "^5.4.20 || ^6.0.0 || ^7.0.0 || ^8.0.0"
   },
   "peerDependenciesMeta": {
     "postcss-preset-env": {
