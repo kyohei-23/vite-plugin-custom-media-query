@@ -1,0 +1,37 @@
+name: Stage npm release
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  stage:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          registry-url: https://registry.npmjs.org
+      - name: Check release tag
+        working-directory: packages/vite-plugin-custom-media-query
+        run: |
+          expected="v$(node -p "require('./package.json').version")"
+          if [[ "$GITHUB_REF_NAME" != "$expected" ]]; then
+            echo "::error::Expected tag $expected, got $GITHUB_REF_NAME"
+            exit 1
+          fi
+      - run: npm install --global npm@11.21.3
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter vite-plugin-custom-media test run
+      - run: pnpm --filter vite-plugin-custom-media build
+      - run: npm stage publish
+        working-directory: packages/vite-plugin-custom-media-query
